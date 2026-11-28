@@ -1,0 +1,38 @@
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+(async () => {
+  const browser = await chromium.launch({headless:true, ...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {}), args:['--no-sandbox']});
+  const context = await browser.newContext({viewport:{width:1440,height:900}});
+  const page = await context.newPage();
+  const errors=[]; page.on('response', r=>{if(r.status()>=400)console.log('HTTP',r.status(),r.url())}); page.on('pageerror', e=>errors.push(e.message)); page.on('console',m=>{if(m.type()==='error') errors.push(m.text())});
+  await page.goto('http://localhost:3000/',{waitUntil:'networkidle'});
+  await page.getByRole('link',{name:'Смотреть каталог'}).click();
+  await page.getByPlaceholder('Поиск по названию или артикулу').fill('PU-102');
+  await page.getByRole('link',{name:/Пуховик чёрный зимний/}).first().click();
+  await page.getByRole('button',{name:'Оставить заявку'}).click();
+  await page.getByPlaceholder('Как к вам обращаться').fill('Тестовый Клиент');
+  await page.getByPlaceholder('+7 ___ ___-__-__').fill('+7 999 112 23 44');
+  await page.getByRole('button',{name:'Отправить заявку'}).click();
+  await page.getByText('Спасибо! Заявка принята.').waitFor();
+  await page.goto('http://localhost:3000/admin/login');
+  await page.getByPlaceholder('Введите демо-пароль').fill('demo2026');
+  await page.getByRole('button',{name:'Войти',exact:true}).click();
+  await page.getByText('Обзор бизнеса').waitFor();
+  await page.goto('http://localhost:3000/admin/leads');
+  await page.getByText('Тестовый Клиент').waitFor();
+  await page.reload(); await page.getByText('Тестовый Клиент').waitFor();
+  const row=page.getByRole('row').filter({hasText:'Тестовый Клиент'});
+  await row.getByRole('button',{name:'В заказ'}).click();
+  await page.goto('http://localhost:3000/admin/sales');
+  page.once('dialog',dialog=>dialog.accept());
+  const orderRow=page.getByRole('row').filter({hasText:'Тестовый Клиент'}).first();
+  await orderRow.getByRole('button',{name:'Подтвердить'}).click();
+  await orderRow.getByText('Подтверждена').waitFor();
+  await page.goto('http://localhost:3000/admin/finance');
+  await page.getByRole('button',{name:'Подвести итоги'}).click();
+  await page.getByText('Последнее формирование:',{exact:false}).waitFor();
+  for(const width of [1440,1280,1024,768,390,360]) {await page.setViewportSize({width,height:850}); await page.goto('http://localhost:3000/catalog'); await page.getByText('Каталог одежды').waitFor();const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth); assert.equal(overflow,false,`catalog overflow ${width}`);}
+  assert.deepEqual(errors,[]);
+  console.log('PASS: catalogue search, lead, login, persistence, order confirmation, finance report; catalogue widths 1440/1280/1024/768/390/360; no page or console errors');
+  await browser.close();
+})().catch(e=>{console.error(e);process.exit(1)});
